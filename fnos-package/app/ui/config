@@ -1,0 +1,17 @@
+{
+    ".url": {
+        "u-fanctl.Application": {
+            "title": "U-Fanctl",
+            "icon": "images/icon_{0}.png",
+            "type": "iframe",
+            "protocol": "",
+            "gatewayPrefix": "/app/u-fanctl",
+            "gatewaySocket": "app.sock",
+            "url": "/app/u-fanctl",
+            "allUsers": false,
+            "control": {
+                "accessPerm": "readonly"
+            }
+        }
+    }
+}

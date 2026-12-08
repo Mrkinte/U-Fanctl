@@ -1,0 +1,10 @@
+#!/bin/bash
+
+### This script is called after the user uninstalls the application.
+
+if [ "$(id -u)" -eq 0 ]; then
+    rm -f /etc/udev/rules.d/60-u-fanctl-i2c.rules
+    udevadm control --reload-rules 2>/dev/null || true
+fi
+
+exit 0

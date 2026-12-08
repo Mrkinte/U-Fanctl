@@ -1,0 +1,173 @@
+#![allow(unsafe_code)]
+
+use std::ffi::CString;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+use tracing::{info, warn};
+
+use crate::domain::fan;
+use crate::hardware::FanController;
+
+const DEVICE_PATH: &str = "/dev/i2c-0";
+const ADDRESS: libc::c_ulong = 0x54;
+const PWM_REGISTER: u8 = 0xF0;
+const SMBUS_BYTE_DATA: u32 = 2;
+const I2C_SLAVE: libc::c_ulong = 0x0703;
+const I2C_SMBUS: libc::c_ulong = 0x0720;
+const WARN_INTERVAL: Duration = Duration::from_secs(30);
+
+const SMBUS_WRITE: u8 = 0;
+const SMBUS_READ: u8 = 1;
+
+#[repr(C)]
+struct SmbusIoctlData {
+    read_write: u8,
+    command: u8,
+    size: u32,
+    data: *mut u8,
+}
+
+struct FanState {
+    handle: Option<OwnedFd>,
+    valid: bool,
+    last_warn: Option<Instant>,
+}
+
+pub struct I2cFan {
+    state: Mutex<FanState>,
+}
+
+impl I2cFan {
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::new(FanState {
+                handle: None,
+                valid: false,
+                last_warn: None,
+            }),
+        }
+    }
+}
+
+impl Default for I2cFan {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FanController for I2cFan {
+    fn try_initialize(&self) -> bool {
+        let mut state = self.state.lock();
+
+        if state.valid {
+            return true;
+        }
+
+        if !std::path::Path::new(DEVICE_PATH).exists() {
+            warn!(device = DEVICE_PATH, "未找到 I2C 设备，风扇控制不可用");
+            return false;
+        }
+
+        let Some(fd) = open_device() else {
+            warn!(device = DEVICE_PATH, errno = errno(), "打开 I2C 设备失败");
+            return false;
+        };
+
+        if !ioctl_slave(fd.as_raw_fd(), ADDRESS) {
+            warn!(address = ADDRESS, errno = errno(), "设置 I2C 从地址失败");
+            return false;
+        }
+
+        state.handle = Some(fd);
+        state.valid = true;
+        state.last_warn = None;
+        info!("I2C 风扇控制已就绪");
+        true
+    }
+
+    fn set_speed(&self, percent: i32) {
+        let mut state = self.state.lock();
+
+        if !state.valid {
+            return;
+        }
+
+        let value = fan::percent_to_byte(percent);
+
+        if transfer(&state, SMBUS_WRITE, &mut [value]) {
+            state.last_warn = None;
+            return;
+        }
+
+        let now = Instant::now();
+        if state
+            .last_warn
+            .map_or(true, |last| now.duration_since(last) >= WARN_INTERVAL)
+        {
+            warn!(errno = errno(), "写入风扇转速失败");
+            state.last_warn = Some(now);
+        }
+    }
+
+    fn read_speed(&self) -> i32 {
+        let state = self.state.lock();
+
+        if !state.valid {
+            return -1;
+        }
+
+        let mut buffer = [0u8; 1];
+
+        if !transfer(&state, SMBUS_READ, &mut buffer) {
+            return -1;
+        }
+
+        fan::byte_to_percent(buffer[0])
+    }
+
+    fn is_valid(&self) -> bool {
+        self.state.lock().valid
+    }
+}
+
+fn transfer(state: &FanState, direction: u8, buffer: &mut [u8; 1]) -> bool {
+    let Some(handle) = state.handle.as_ref() else {
+        return false;
+    };
+
+    let mut data = SmbusIoctlData {
+        read_write: direction,
+        command: PWM_REGISTER,
+        size: SMBUS_BYTE_DATA,
+        data: buffer.as_mut_ptr(),
+    };
+
+    // SAFETY: 结构体布局与内核 i2c_smbus_ioctl_data 一致，data 指向栈上单字节缓冲
+    unsafe { libc::ioctl(handle.as_raw_fd(), I2C_SMBUS as _, &mut data) >= 0 }
+}
+
+fn open_device() -> Option<OwnedFd> {
+    let path = CString::new(DEVICE_PATH).ok()?;
+
+    // SAFETY: path 是合法的以 NUL 结尾的 C 字符串
+    let fd = unsafe { libc::open(path.as_ptr(), libc::O_RDWR) };
+
+    if fd < 0 {
+        None
+    } else {
+        // SAFETY: fd 由 open 返回且有效
+        Some(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+}
+
+fn ioctl_slave(fd: std::os::fd::RawFd, address: libc::c_ulong) -> bool {
+    // SAFETY: I2C_SLAVE 的第三个参数是 unsigned long 类型的从地址
+    unsafe { libc::ioctl(fd, I2C_SLAVE as _, address) >= 0 }
+}
+
+fn errno() -> i32 {
+    // SAFETY: __errno_location 返回当前线程 errno 的有效指针
+    unsafe { *libc::__errno_location() }
+}

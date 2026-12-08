@@ -1,0 +1,36 @@
+#!/bin/bash
+
+### This script is called after the user installs the application.
+
+# i2c 组和 udev 规则供非 root 运行使用；驱动缺失时也不影响安装
+
+if [ "$(id -u)" -eq 0 ]; then
+    getent group i2c >/dev/null 2>&1 || groupadd --system i2c 2>/dev/null || true
+
+    cat >/etc/udev/rules.d/60-u-fanctl-i2c.rules <<'EOF'
+KERNEL=="i2c-[0-9]*", SUBSYSTEM=="i2c-dev", GROUP="i2c", MODE="0660"
+EOF
+
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --subsystem-match=i2c-dev 2>/dev/null || true
+
+    if [ -e /dev/i2c-0 ]; then
+        chgrp i2c /dev/i2c-0 2>/dev/null || true
+        chmod 0660 /dev/i2c-0 2>/dev/null || true
+    fi
+
+    if [ -n "${TRIM_USERNAME:-}" ] && id "$TRIM_USERNAME" >/dev/null 2>&1; then
+        usermod -aG i2c "$TRIM_USERNAME" 2>/dev/null || true
+    fi
+
+    if [ -n "${TRIM_USERNAME:-}" ] && id "$TRIM_USERNAME" >/dev/null 2>&1; then
+        app_group="${TRIM_GROUPNAME:-$(id -gn "$TRIM_USERNAME" 2>/dev/null)}"
+        # 旧版本以 root 运行，配置和 socket 目录需要交给包用户
+        chown -R "$TRIM_USERNAME:${app_group}" "$TRIM_PKGVAR" 2>/dev/null || true
+        chgrp "${app_group}" "$TRIM_APPDEST" 2>/dev/null || true
+        chmod 0775 "$TRIM_APPDEST" 2>/dev/null || true
+        rm -f "$TRIM_APPDEST/app.sock"
+    fi
+fi
+
+exit 0

@@ -1,0 +1,12 @@
+appname               = u-fanctl
+version               = @VERSION@
+display_name          = U-Fanctl
+desc                  = 一款控制万由HS-201P、HS-401P自带的风扇的软件。
+arch                  = @ARCH@
+source                = thirdparty
+maintainer            = Mrkinte
+maintainer_url        = https://github.com/Mrkinte/U-Fanctl
+distributor           = Mrkinte
+distributor_url       = https://github.com/Mrkinte/U-Fanctl
+desktop_uidir         = ui
+desktop_applaunchname = u-fanctl.Application

@@ -1,0 +1,150 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use parking_lot::Mutex;
+
+use crate::config::ConfigStore;
+use crate::domain::temperature::{DiskReading, Snapshot};
+use crate::hardware::{CpuSensor, DiskDevice, DiskSensor};
+
+const CPU_CACHE: Duration = Duration::from_secs(1);
+const DISK_CACHE: Duration = Duration::from_secs(5);
+
+struct Cache {
+    cpu: Option<f64>,
+    cpu_at: Option<Instant>,
+    disks: Vec<DiskReading>,
+    disks_at: Option<Instant>,
+}
+
+pub struct TemperatureService {
+    config: Arc<ConfigStore>,
+    cpu: Arc<dyn CpuSensor>,
+    disk: Arc<dyn DiskSensor>,
+    cache: Mutex<Cache>,
+}
+
+impl TemperatureService {
+    pub fn new(
+        config: Arc<ConfigStore>,
+        cpu: Arc<dyn CpuSensor>,
+        disk: Arc<dyn DiskSensor>,
+    ) -> Self {
+        Self {
+            config,
+            cpu,
+            disk,
+            cache: Mutex::new(Cache {
+                cpu: None,
+                cpu_at: None,
+                disks: Vec::new(),
+                disks_at: None,
+            }),
+        }
+    }
+
+    pub fn read(&self) -> Snapshot {
+        let mut cache = self.cache.lock();
+        let cpu = self.cpu_temperature(&mut cache);
+        let disks = self.disk_readings(&mut cache);
+
+        let settings = self.config.current().temperature.clone();
+        let disk_temperature = resolve_disk_temperature(&disks, &settings.disk_device);
+
+        let control_temperature = match settings.source.as_str() {
+            "disk" => disk_temperature,
+            "max" => max_optional(cpu, disk_temperature),
+            _ => cpu,
+        };
+
+        Snapshot {
+            cpu_temperature: cpu.unwrap_or(-1.0),
+            disk_temperature: disk_temperature.unwrap_or(-1.0),
+            control_temperature: control_temperature.unwrap_or(-1.0),
+            control_source: settings.source,
+            disks,
+        }
+    }
+
+    pub fn disks(&self) -> Vec<DiskReading> {
+        let mut cache = self.cache.lock();
+        self.disk_readings(&mut cache)
+    }
+
+    fn cpu_temperature(&self, cache: &mut Cache) -> Option<f64> {
+        let now = Instant::now();
+
+        if let Some(at) = cache.cpu_at {
+            if now.duration_since(at) < CPU_CACHE {
+                return cache.cpu;
+            }
+        }
+
+        cache.cpu = self.cpu.read();
+        cache.cpu_at = Some(now);
+        cache.cpu
+    }
+
+    fn disk_readings(&self, cache: &mut Cache) -> Vec<DiskReading> {
+        let now = Instant::now();
+
+        if let Some(at) = cache.disks_at {
+            if now.duration_since(at) < DISK_CACHE {
+                return cache.disks.clone();
+            }
+        }
+
+        let devices = self.disk.list_devices();
+        let temperatures = self.disk.read_temperatures(&devices);
+
+        cache.disks = devices
+            .into_iter()
+            .map(|device| to_reading(device, &temperatures))
+            .collect();
+        cache.disks_at = Some(now);
+
+        cache.disks.clone()
+    }
+}
+
+fn to_reading(
+    device: DiskDevice,
+    temperatures: &std::collections::HashMap<String, f64>,
+) -> DiskReading {
+    let temperature = temperatures.get(&device.device).copied();
+
+    DiskReading {
+        device: device.device,
+        model: device.model,
+        serial: device.serial,
+        size_bytes: device.size_bytes,
+        temperature,
+    }
+}
+
+fn resolve_disk_temperature(disks: &[DiskReading], selected: &str) -> Option<f64> {
+    if disks.is_empty() {
+        return None;
+    }
+
+    if !selected.is_empty() {
+        if let Some(disk) = disks.iter().find(|disk| disk.device == selected) {
+            if disk.temperature.is_some() {
+                return disk.temperature;
+            }
+        }
+    }
+
+    disks
+        .iter()
+        .filter_map(|disk| disk.temperature)
+        .reduce(f64::max)
+}
+
+fn max_optional(left: Option<f64>, right: Option<f64>) -> Option<f64> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(left.max(right)),
+        (Some(value), None) | (None, Some(value)) => Some(value),
+        (None, None) => None,
+    }
+}

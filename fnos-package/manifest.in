@@ -1,7 +1,7 @@
 appname               = u-fanctl
 version               = @VERSION@
 display_name          = U-Fanctl
-desc                  = 一款控制万由HS-201P、HS-401P自带的风扇的软件。
+desc                  = 一款控制万由HS-201P、HS-401P原装风扇的软件。
 arch                  = @ARCH@
 source                = thirdparty
 maintainer            = Mrkinte

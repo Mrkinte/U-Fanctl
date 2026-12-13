@@ -58,16 +58,20 @@ pub fn is_ata(name: &str) -> bool {
     name.starts_with("sd") || name.starts_with("hd")
 }
 
-pub fn read_temperature(device: &Path) -> Option<f64> {
+const POWER_MODE_STANDBY: u8 = 0x00;
+
+/// CHECK POWER MODE 为 0x00 表示 standby 或 sleep。
+/// 该命令本身不会唤醒磁盘，但后续的 hwmon/SMART 温度读取可能会。
+/// 无法判定电源模式（如 USB 桥不支持 SAT）时返回 None。
+pub fn is_sleeping(device: &Path) -> Option<bool> {
     let fd = open_device(device)?;
+    let mode = check_power_mode(fd.as_raw_fd())?;
+    Some(mode == POWER_MODE_STANDBY)
+}
 
-    if let Some(mode) = check_power_mode(fd.as_raw_fd()) {
-        // CHECK POWER MODE 为 0x00 表示 standby 或 sleep，继续读取会唤醒磁盘
-        if mode == 0x00 {
-            return None;
-        }
-    }
-
+/// 读取 SMART 数据中的温度，调用方需先确认磁盘未处于休眠状态。
+pub fn read_smart_temperature(device: &Path) -> Option<f64> {
+    let fd = open_device(device)?;
     read_smart_data(fd.as_raw_fd())
 }
 

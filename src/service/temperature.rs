@@ -46,9 +46,11 @@ impl TemperatureService {
     pub fn read(&self) -> Snapshot {
         let mut cache = self.cache.lock();
         let cpu = self.cpu_temperature(&mut cache);
-        let disks = self.disk_readings(&mut cache);
 
         let settings = self.config.current().temperature.clone();
+        // 只有 disk / max 控温源才需要磁盘温度，其余情况跳过采集以免唤醒休眠中的硬盘
+        let with_disks = matches!(settings.source.as_str(), "disk" | "max");
+        let disks = self.disk_readings(&mut cache, with_disks);
         let disk_temperature = resolve_disk_temperature(&disks, &settings.disk_device);
 
         let control_temperature = match settings.source.as_str() {
@@ -68,7 +70,8 @@ impl TemperatureService {
 
     pub fn disks(&self) -> Vec<DiskReading> {
         let mut cache = self.cache.lock();
-        self.disk_readings(&mut cache)
+        // 磁盘列表接口是用户主动触发的一次性查询，始终读取温度
+        self.disk_readings(&mut cache, true)
     }
 
     fn cpu_temperature(&self, cache: &mut Cache) -> Option<f64> {
@@ -85,7 +88,11 @@ impl TemperatureService {
         cache.cpu
     }
 
-    fn disk_readings(&self, cache: &mut Cache) -> Vec<DiskReading> {
+    fn disk_readings(&self, cache: &mut Cache, with_temperatures: bool) -> Vec<DiskReading> {
+        if !with_temperatures {
+            return Vec::new();
+        }
+
         let now = Instant::now();
 
         if let Some(at) = cache.disks_at {

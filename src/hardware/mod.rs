@@ -57,14 +57,22 @@ impl DiskSensor for SysfsDiskSensor {
 }
 
 fn read_temperature(device: &DiskDevice) -> Option<f64> {
+    let is_ata = disk_ata::is_ata(&device.name);
+
+    // 休眠中的 ATA 盘会被任何温度读取（hwmon 或 SMART）唤醒，因此先查电源模式再决定是否继续
+    if is_ata && disk_ata::is_sleeping(Path::new(&device.device)) == Some(true) {
+        debug!(device = %device.device, "磁盘处于休眠状态，跳过温度读取");
+        return None;
+    }
+
     if let Some(temperature) = disk_hwmon::read_temperature(&device.name) {
         return Some(temperature);
     }
 
     let value = if disk_nvme::is_nvme(&device.name) {
         disk_nvme::read_temperature(&device.name)
-    } else if disk_ata::is_ata(&device.name) {
-        disk_ata::read_temperature(Path::new(&device.device))
+    } else if is_ata {
+        disk_ata::read_smart_temperature(Path::new(&device.device))
     } else {
         None
     };

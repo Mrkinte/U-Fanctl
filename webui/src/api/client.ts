@@ -1,13 +1,9 @@
 import { createDiscreteApi } from "naive-ui";
 import { basePath } from "../basePath";
-import { client } from "./generated/client.gen";
 
 const { message } = createDiscreteApi(["message"]);
 
-client.setConfig({
-  baseUrl: basePath,
-  credentials: "include",
-});
+export type ApiResult<T> = { data?: T; error?: unknown };
 
 const describeError = (status: number | undefined, error: unknown): string => {
   const detail = (error as { detail?: unknown } | undefined)?.detail;
@@ -39,8 +35,8 @@ const describeError = (status: number | undefined, error: unknown): string => {
 let lastErrorMessage = "";
 let lastErrorAt = 0;
 
-client.interceptors.error.use((error, response) => {
-  const text = describeError(response?.status, error);
+const notifyError = (status: number | undefined, error: unknown) => {
+  const text = describeError(status, error);
   const now = Date.now();
   // 并发请求同时失败时只提示一次
   if (text !== lastErrorMessage || now - lastErrorAt > 3000) {
@@ -48,5 +44,32 @@ client.interceptors.error.use((error, response) => {
     lastErrorMessage = text;
     lastErrorAt = now;
   }
-  return error;
-});
+};
+
+export async function request<T>(path: string, init?: RequestInit): Promise<ApiResult<T>> {
+  const options: RequestInit = { credentials: "include", ...init };
+  if (init?.body !== undefined) {
+    options.headers = { "Content-Type": "application/json" };
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${basePath}${path}`, options);
+  } catch (error) {
+    notifyError(undefined, error);
+    return { error };
+  }
+
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined);
+    const error = body ?? { status: response.status };
+    notifyError(response.status, error);
+    return { error };
+  }
+
+  if (response.status === 204) {
+    return {};
+  }
+
+  return { data: (await response.json()) as T };
+}

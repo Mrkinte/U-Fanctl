@@ -1,7 +1,6 @@
 pub mod auth;
 pub mod dto;
 pub mod error;
-pub mod openapi;
 pub mod routes;
 
 use axum::middleware;
@@ -48,7 +47,6 @@ fn build_inner_router(state: AppState) -> Router {
 
     Router::new()
         .route("/api/health", get(routes::health::health))
-        .route("/api/openapi.json", get(openapi::serve))
         .nest("/api/v1", protected)
         .fallback(static_files::fallback)
         .layer(middleware::from_fn(server_middleware::security_headers))

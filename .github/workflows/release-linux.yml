@@ -56,9 +56,6 @@ jobs:
         working-directory: webui
         run: npm run build
 
-      - name: 校验 OpenAPI 契约
-        run: diff -u webui/openapi.json openapi.json
-
       - name: 代码格式
         run: cargo fmt --all -- --check
 
@@ -67,6 +64,9 @@ jobs:
 
       - name: 单元测试
         run: cargo test
+
+      - name: 校验前端类型绑定
+        run: git diff --exit-code -- webui/src/api/types.ts
 
       - name: 依赖安全审计
         uses: rustsec/audit-check@v2.0.0

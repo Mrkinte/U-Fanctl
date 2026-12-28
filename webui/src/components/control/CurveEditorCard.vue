@@ -14,13 +14,8 @@ import {
   QuestionCircle24Regular,
   Temperature24Regular,
 } from "@vicons/fluent";
-import {
-  getCurve,
-  getTemperatureDisks,
-  updateCurve,
-  updateTemperature,
-  type DiskInfoResponse,
-} from "../../api/generated";
+import { getCurve, getTemperatureDisks, updateCurve, updateTemperature } from "../../api";
+import type { DiskInfoResponse } from "../../api/types";
 import { temperatureSettings, type TemperatureSource } from "../../composables/useAppState";
 import { useIsMobile } from "../../composables/useIsMobile";
 
@@ -103,7 +98,9 @@ const renderDiskLabel = (option: SelectOption) =>
 
 const saveTemperature = async (source: TemperatureSource, interval: number, diskDevice: string) => {
   const { error } = await updateTemperature({
-    body: { source, interval, diskDevice: diskDevice || null },
+    source,
+    interval,
+    diskDevice: diskDevice || null,
   });
   if (error !== undefined) {
     return false;
@@ -305,12 +302,10 @@ const handleChartClick = (e: { offsetX: number; offsetY: number }) => {
 
 const saveCurve = async () => {
   const { error } = await updateCurve({
-    body: {
-      points: curveData.value.map((point) => ({
-        temperature: point.temperature,
-        speed: point.speed,
-      })),
-    },
+    points: curveData.value.map((point) => ({
+      temperature: point.temperature,
+      speed: point.speed,
+    })),
   });
   if (error === undefined) {
     message.success("设置成功");
@@ -318,7 +313,7 @@ const saveCurve = async () => {
 };
 
 const loadCurve = async (defaults = false) => {
-  const { data } = await getCurve({ query: { defaults } });
+  const { data } = await getCurve({ defaults });
   if (!data || data.points.length === 0) {
     return false;
   }
@@ -379,9 +374,7 @@ onUnmounted(() => {
         >
           <template #icon>
             <n-icon
-              :component="
-                maximized ? FullScreenMinimize24Regular : FullScreenMaximize24Regular
-              "
+              :component="maximized ? FullScreenMinimize24Regular : FullScreenMaximize24Regular"
             />
           </template>
         </n-button>

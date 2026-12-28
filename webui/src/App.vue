@@ -7,7 +7,7 @@ import {
   WeatherMoon24Filled,
   WeatherSunny24Regular,
 } from "@vicons/fluent";
-import { getSystem } from "./api/generated";
+import { getSystem } from "./api";
 import LogoIcon from "./components/LogoIcon.vue";
 import { version } from "./composables/useAppState";
 import { useIsMobile } from "./composables/useIsMobile";

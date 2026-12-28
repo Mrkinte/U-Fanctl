@@ -5,7 +5,7 @@ import {
   DismissCircle32Filled,
   Temperature24Regular,
 } from "@vicons/fluent";
-import { getDevice } from "../../api/generated";
+import { getDevice } from "../../api";
 import { deviceStatus } from "../../composables/useAppState";
 import FanIcon from "../FanIcon.vue";
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import { useMessage } from "naive-ui";
-import { getControl, updateControl } from "../../api/generated";
+import { getControl, updateControl } from "../../api";
 import { deviceStatus } from "../../composables/useAppState";
 
 const message = useMessage();
@@ -11,7 +11,8 @@ const manualSpeed = ref(100);
 
 const saveControl = async () => {
   const { error } = await updateControl({
-    body: { manual: mode.value === "manual", manualSpeed: manualSpeed.value },
+    manual: mode.value === "manual",
+    manualSpeed: manualSpeed.value,
   });
   if (error === undefined) {
     message.success("设置成功");

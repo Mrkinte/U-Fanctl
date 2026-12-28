@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import { getTemperature } from "../api/generated";
+import { getTemperature } from "../api";
 import ControlModeCard from "../components/control/ControlModeCard.vue";
 import CurveEditorCard from "../components/control/CurveEditorCard.vue";
 import StatusCard from "../components/dashboard/StatusCard.vue";
